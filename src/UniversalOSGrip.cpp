@@ -137,7 +137,6 @@ std::optional<CBox> CGripPass::boundingBox(Render::CRenderContext& ctx) {
     const double pillW = std::clamp(wb.width * 0.14, 36.0, 96.0);
     CBox         b{wb.x + (wb.width - pillW) * 0.5, wb.y + 6.0, pillW, 8.0};
     b.translate(-m_monitor->m_position);
-    b.scale(m_monitor->m_scale);
     b.round();
     b.expand(2.0);
     ctx.m_data.renderModif.applyToBox(b);

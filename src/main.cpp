@@ -179,7 +179,9 @@ void attachGripToWindow(PHLWINDOW w) {
         return;
     if (findGripByWindow(w))
         return;
-    HyprlandAPI::addWindowDecoration(g_pHandle, w, makeShared<CUniversalOSGrip>(w));
+    auto grip = makeShared<CUniversalOSGrip>(w);
+    HyprlandAPI::addWindowDecoration(g_pHandle, w, grip);
+    grip->damageEntire();
 }
 
 } // namespace

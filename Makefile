@@ -1,5 +1,5 @@
 CXX ?= g++
-CXXFLAGS := -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -fPIC -shared -Wl,-Bsymbolic
+CXXFLAGS := -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -fPIC -shared -fno-gnu-unique
 PKG_CFLAGS := $(shell pkg-config --cflags hyprland pangocairo glesv2 egl)
 PKG_LIBS := $(shell pkg-config --libs pangocairo glesv2 egl)
 
