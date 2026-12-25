@@ -638,18 +638,31 @@ void CUniversalOSGrip::restore(PHLWINDOW window, bool focus) {
     if (!window)
         return;
 
+    m_heldKind = EHeldKind::None;
+    m_state    = EGripState::Idle;
+    m_flightFB.reset();
+
     auto m  = monitor();
     auto ws = m ? m->m_activeWorkspace : nullptr;
     if (ws)
         (void)Config::Actions::moveToWorkspace(ws, false, window);
 
-    m_heldKind = EHeldKind::None;
-    m_state    = EGripState::Idle;
-    m_flightFB.reset();
-
     if (focus)
         Desktop::focusState()->fullWindowFocus(window, Desktop::FOCUS_REASON_CLICK, nullptr, false);
 
+    postGripEvent("restored," + addressHex());
+    damageEntire();
+}
+
+void CUniversalOSGrip::onMovedToWorkspace(PHLWORKSPACE ws) {
+    if (m_heldKind == EHeldKind::None || !ws)
+        return;
+    if (ws->addressableName().rfind("special:universalos-", 0) == 0)
+        return;
+
+    m_heldKind = EHeldKind::None;
+    m_state    = EGripState::Idle;
+    m_flightFB.reset();
     postGripEvent("restored," + addressHex());
     damageEntire();
 }

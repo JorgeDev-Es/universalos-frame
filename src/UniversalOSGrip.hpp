@@ -113,6 +113,7 @@ class CUniversalOSGrip : public IHyprWindowDecoration {
     void        fold(PHLWINDOW window, EGripZone zone);
     void        finishFold(PHLWINDOW window);
     void        restore(PHLWINDOW window, bool focus = true);
+    void        onMovedToWorkspace(PHLWORKSPACE ws);
     void        side(PHLWINDOW window, bool left);
     bool        unside();
     void        fill(PHLWINDOW window);

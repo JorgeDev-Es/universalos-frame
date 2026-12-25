@@ -234,6 +234,11 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         attachGripToWindow(w);
     }));
 
+    g_listeners.push_back(Event::bus()->m_events.window.moveToWorkspace.listen([](PHLWINDOW w, PHLWORKSPACE ws) {
+        if (auto* g = findGripByWindow(w))
+            g->onMovedToWorkspace(ws);
+    }));
+
     g_listeners.push_back(Event::bus()->m_events.input.mouse.move.listen([](Vector2D pos, Event::SCallbackInfo&) {
         if (g_activeDragGrip) {
             g_activeDragGrip->onMove(pos);
