@@ -33,13 +33,11 @@ constexpr double kTrioWidth     = 68.0;
 constexpr double kTrioHeight    = 20.0;
 constexpr double kTrioOffsetX   = 9.0;
 constexpr double kTrioOffsetY   = 6.0;
-constexpr double kCloseZoneY    = 44.0;
 constexpr double kHideZoneMargin = 56.0;
 constexpr double kSideZoneX     = 48.0;
 
 const char* zoneName(EGripZone z) {
     switch (z) {
-        case EGripZone::Close: return "close";
         case EGripZone::Hide:  return "hide";
         case EGripZone::Left:  return "left";
         case EGripZone::Right: return "right";
@@ -447,8 +445,6 @@ EGripZone CUniversalOSGrip::zoneForPos(const Vector2D& pos) const {
     if (!m)
         return EGripZone::None;
     const CBox mb = m->logicalBox();
-    if (pos.y <= mb.y + kCloseZoneY)
-        return EGripZone::Close;
     if (pos.y >= mb.y + mb.height - kHideZoneMargin)
         return EGripZone::Hide;
     if (pos.x <= mb.x + kSideZoneX)
@@ -516,9 +512,7 @@ void CUniversalOSGrip::dragEnd(PHLWINDOW window, const Vector2D& pos) {
         const double dt   = std::chrono::duration<double>(back.second - front.second).count();
         if (dt > 0.005) {
             const double vy = (back.first.y - front.first.y) / dt;
-            if (vy < -950.0)
-                z = EGripZone::Close;
-            else if (vy > 950.0)
+            if (vy > 950.0)
                 z = EGripZone::Hide;
         }
     }
@@ -526,7 +520,7 @@ void CUniversalOSGrip::dragEnd(PHLWINDOW window, const Vector2D& pos) {
     postGripEvent("drop," + addressHex());
     m_zone = EGripZone::None;
 
-    if (z == EGripZone::Close || z == EGripZone::Hide) {
+    if (z == EGripZone::Hide) {
         takeHome(window);
         fold(window, z);
     } else {
@@ -604,7 +598,7 @@ void CUniversalOSGrip::followLayout(PHLWINDOW window) {
 }
 
 void CUniversalOSGrip::fold(PHLWINDOW window, EGripZone zone) {
-    if (!window || (zone != EGripZone::Close && zone != EGripZone::Hide))
+    if (!window || zone != EGripZone::Hide)
         return;
 
     syncClassCache();
@@ -614,16 +608,11 @@ void CUniversalOSGrip::fold(PHLWINDOW window, EGripZone zone) {
     m_flightDuration = 0.22 * g_slowmo;
     m_flightFrom     = windowGlobal();
 
-    if (zone == EGripZone::Hide && m_hasTargetHide) {
+    if (m_hasTargetHide) {
         m_flightTo = m_targetHideBox;
-    } else if (zone == EGripZone::Close && m_hasTargetClose) {
-        m_flightTo = m_targetCloseBox;
     } else if (auto m = monitor()) {
         CBox mb = m->logicalBox();
-        if (zone == EGripZone::Close)
-            m_flightTo = CBox{mb.x + mb.width * 0.5 - 40.0, mb.y + 8.0, 80.0, 28.0};
-        else
-            m_flightTo = CBox{mb.x + mb.width * 0.5 - 24.0, mb.y + mb.height - 32.0, 48.0, 24.0};
+        m_flightTo = CBox{mb.x + mb.width * 0.5 - 24.0, mb.y + mb.height - 32.0, 48.0, 24.0};
     }
 
     if (g_pHyprRenderer)
@@ -638,17 +627,10 @@ void CUniversalOSGrip::finishFold(PHLWINDOW window) {
         return;
 
     m_flightFB.reset();
-    m_state = EGripState::Held;
-
-    if (m_foldZone == EGripZone::Close) {
-        m_heldKind = EHeldKind::Closed;
-        (void)Config::Actions::moveToWorkspace("special:universalos-closed", true, window);
-        postGripEvent(std::format("closed,{},{}", addressHex(), m_cachedClass));
-    } else {
-        m_heldKind = EHeldKind::Hidden;
-        (void)Config::Actions::moveToWorkspace("special:universalos-hidden", true, window);
-        postGripEvent(std::format("hidden,{},{}", addressHex(), m_cachedClass));
-    }
+    m_state    = EGripState::Held;
+    m_heldKind = EHeldKind::Hidden;
+    (void)Config::Actions::moveToWorkspace("special:universalos-hidden", true, window);
+    postGripEvent(std::format("hidden,{},{}", addressHex(), m_cachedClass));
     damageEntire();
 }
 
@@ -723,9 +705,6 @@ void CUniversalOSGrip::setTarget(EGripZone kind, const CBox& box) {
     if (kind == EGripZone::Hide) {
         m_hasTargetHide = true;
         m_targetHideBox = box;
-    } else if (kind == EGripZone::Close) {
-        m_hasTargetClose = true;
-        m_targetCloseBox = box;
     }
 }
 
@@ -765,9 +744,8 @@ void CUniversalOSGrip::demo(const std::string& kind, double duration) {
 std::string CUniversalOSGrip::heldJson() const {
     if (m_heldKind == EHeldKind::None)
         return "";
-    const char* kindStr = (m_heldKind == EHeldKind::Closed) ? "closed" : "hidden";
-    return std::format(R"({{"address":"{}","kind":"{}","class":"{}","title":"{}"}})",
-                       addressHex(), kindStr, jsonEscape(m_cachedClass), jsonEscape(m_cachedTitle));
+    return std::format(R"({{"address":"{}","kind":"hidden","class":"{}","title":"{}"}})",
+                       addressHex(), jsonEscape(m_cachedClass), jsonEscape(m_cachedTitle));
 }
 
 std::string CUniversalOSGrip::probeJson() const {

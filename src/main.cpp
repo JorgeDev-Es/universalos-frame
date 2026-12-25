@@ -65,20 +65,19 @@ IPC::Socket1::SResponse handleUniversalOSGripCmd(const IPC::Socket1::SRequest& r
             "universalos-frame (IPC: hyprctl universalosgrip <command> [args])\n"
             "\n"
             "Window actions (<target> = 0x<address> | active | last, default: active):\n"
-            "  close  [target]   Fold window into special:universalos-closed\n"
             "  hide   [target]   Fold window into special:universalos-hidden\n"
             "  fill   [target]   Toggle maximized state\n"
             "  left   [target]   Snap window to left half\n"
             "  right  [target]   Snap window to right half\n"
             "  unside [target]   Restore saved pre-snap geometry\n"
-            "  reopen [target]   Restore a closed/hidden window\n"
+            "  reopen [target]   Restore a hidden window\n"
             "\n"
             "Batch & geometry:\n"
-            "  reopen-all <0xaddr>...              Restore multiple held windows\n"
-            "  target <0xaddr> hide|close x y w h  Set fold animation destination box\n"
+            "  reopen-all <0xaddr>...         Restore multiple held windows\n"
+            "  target <0xaddr> hide x y w h   Set fold animation destination box\n"
             "\n"
             "Inspection & debug:\n"
-            "  held                JSON list of closed/hidden windows\n"
+            "  held                JSON list of hidden windows\n"
             "  probe               JSON list of attached grips and luminance probes\n"
             "  slowmo [factor]     Set animation slow-motion factor (1.0 - 20.0, default: 1.0)\n"
             "  demo [kind]         Trigger grip demo (up|down|flick|left|right|short)\n"
@@ -136,16 +135,17 @@ IPC::Socket1::SResponse handleUniversalOSGripCmd(const IPC::Socket1::SRequest& r
 
     if (sub == "target") {
         if (args.size() < 8)
-            return IPC::Socket1::SResponse{"usage: target 0x<address> hide|close <x> <y> <w> <h>"};
+            return IPC::Socket1::SResponse{"usage: target 0x<address> hide <x> <y> <w> <h>"};
         auto* g = findGripByAddress(args[2]);
         if (!g)
             return IPC::Socket1::SResponse{"no such window"};
+        if (args[3] != "hide")
+            return IPC::Socket1::SResponse{"usage: target 0x<address> hide <x> <y> <w> <h>"};
         const double x = std::strtod(args[4].c_str(), nullptr);
         const double y = std::strtod(args[5].c_str(), nullptr);
         const double w = std::max(1.0, std::strtod(args[6].c_str(), nullptr));
         const double h = std::max(1.0, std::strtod(args[7].c_str(), nullptr));
-        const EGripZone z = (args[3] == "close") ? EGripZone::Close : EGripZone::Hide;
-        g->setTarget(z, CBox{x, y, w, h});
+        g->setTarget(EGripZone::Hide, CBox{x, y, w, h});
         return IPC::Socket1::SResponse{"ok"};
     }
 
@@ -160,18 +160,13 @@ IPC::Socket1::SResponse handleUniversalOSGripCmd(const IPC::Socket1::SRequest& r
     auto* g = resolveGripTarget(arg);
     if (!g)
         return IPC::Socket1::SResponse{
-            "no such window (hyprctl universalosgrip close|hide|fill|left|right|unside|reopen 0x<address>|active|last; held; demo up|down|flick|left|right|short)"};
+            "no such window (hyprctl universalosgrip hide|fill|left|right|unside|reopen 0x<address>|active|last; held; demo up|down|flick|left|right|short)"};
 
     auto w = g->window();
     if (sub == "reopen") {
         if (g->heldKind() == EHeldKind::None)
             return IPC::Socket1::SResponse{"not held"};
         g->restore(w, true);
-        return IPC::Socket1::SResponse{"ok"};
-    }
-    if (sub == "close") {
-        g->takeHome(w);
-        g->fold(w, EGripZone::Close);
         return IPC::Socket1::SResponse{"ok"};
     }
     if (sub == "hide") {
@@ -271,10 +266,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
                 g->setPressedDisc(-1);
                 if (g->hitDisc(pos) == idx) {
                     auto w = g->window();
-                    if (idx == 0) {
-                        g->takeHome(w);
-                        g->fold(w, EGripZone::Close);
-                    } else if (idx == 1) {
+                    if (idx == 1) {
                         g->takeHome(w);
                         g->fold(w, EGripZone::Hide);
                     } else if (idx == 2) {

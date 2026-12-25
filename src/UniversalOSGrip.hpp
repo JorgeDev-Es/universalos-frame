@@ -18,7 +18,6 @@ class CUniversalOSGrip;
 
 enum class EGripZone : uint8_t {
     None = 0,
-    Close,
     Hide,
     Left,
     Right,
@@ -34,7 +33,6 @@ enum class EGripState : uint8_t {
 
 enum class EHeldKind : uint8_t {
     None = 0,
-    Closed,
     Hidden,
 };
 
@@ -97,7 +95,7 @@ class CUniversalOSGrip : public IHyprWindowDecoration {
     bool        canHit() const;
     bool        sideAllowed(PHLWINDOW window) const;
     bool        inTopBand(const Vector2D& pos) const;
-    int         hitDisc(const Vector2D& pos) const; // -1 none, 0 close, 1 hide, 2 fill
+    int         hitDisc(const Vector2D& pos) const; // -1 none, 1 hide, 2 fill
     bool        isOnVisibleWorkspace() const;
 
     PHLMONITOR  monitor() const;
@@ -188,8 +186,6 @@ class CUniversalOSGrip : public IHyprWindowDecoration {
     double                   m_flightDuration = 0.24;
     bool                     m_hasTargetHide  = false;
     CBox                     m_targetHideBox;
-    bool                     m_hasTargetClose = false;
-    CBox                     m_targetCloseBox;
 
     // Demo animation
     bool                     m_inDemo         = false;
