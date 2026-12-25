@@ -1,0 +1,8 @@
+[repository]
+name = "universalos-frame"
+authors = "Jorge-DevES"
+
+[universalos-frame]
+description = ""
+output = "universalos-frame"
+build = ["make all"]
