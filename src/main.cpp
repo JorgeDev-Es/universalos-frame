@@ -60,6 +60,32 @@ IPC::Socket1::SResponse handleUniversalOSGripCmd(const IPC::Socket1::SRequest& r
     const std::string sub = (args.size() >= 2) ? args[1] : "";
     const std::string arg = (args.size() >= 3) ? args[2] : "active";
 
+    if (sub.empty() || sub == "help" || sub == "-h" || sub == "--help") {
+        return IPC::Socket1::SResponse{
+            "universalos-frame (IPC: hyprctl universalosgrip <command> [args])\n"
+            "\n"
+            "Window actions (<target> = 0x<address> | active | last, default: active):\n"
+            "  close  [target]   Fold window into special:universalos-closed\n"
+            "  hide   [target]   Fold window into special:universalos-hidden\n"
+            "  fill   [target]   Toggle maximized state\n"
+            "  left   [target]   Snap window to left half\n"
+            "  right  [target]   Snap window to right half\n"
+            "  unside [target]   Restore saved pre-snap geometry\n"
+            "  reopen [target]   Restore a closed/hidden window\n"
+            "\n"
+            "Batch & geometry:\n"
+            "  reopen-all <0xaddr>...              Restore multiple held windows\n"
+            "  target <0xaddr> hide|close x y w h  Set fold animation destination box\n"
+            "\n"
+            "Inspection & debug:\n"
+            "  held                JSON list of closed/hidden windows\n"
+            "  probe               JSON list of attached grips and luminance probes\n"
+            "  slowmo [factor]     Set animation slow-motion factor (1.0 - 20.0, default: 1.0)\n"
+            "  demo [kind]         Trigger grip demo (up|down|flick|left|right|short)\n"
+            "  help                Show this help message"
+        };
+    }
+
     if (sub == "slowmo") {
         if (args.size() >= 3)
             g_slowmo = std::clamp(std::strtod(args[2].c_str(), nullptr), 1.0, 20.0);

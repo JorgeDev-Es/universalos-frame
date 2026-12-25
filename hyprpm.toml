@@ -5,4 +5,8 @@ authors = "Jorge-DevES"
 [universalos-frame]
 description = ""
 output = "universalos-frame.so"
+<<<<<<< HEAD
 build = ["make all"]
+=======
+build = ["make all"]
+>>>>>>> d4034fe (help added)
