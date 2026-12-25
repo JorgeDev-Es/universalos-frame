@@ -4,5 +4,5 @@ authors = "Jorge-DevES"
 
 [universalos-frame]
 description = ""
-output = "universalos-frame"
+output = "universalos-frame.so"
 build = ["make all"]
