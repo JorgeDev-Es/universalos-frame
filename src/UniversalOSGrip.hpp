@@ -1,10 +1,12 @@
 #pragma once
 
+#include "LiquidGlassRenderer.hpp"
 #include "StratumRenderer.hpp"
 #include "SurfaceProber.hpp"
 
 #include <chrono>
 #include <deque>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -18,9 +20,10 @@ class CUniversalOSGrip;
 
 enum class EGripZone : uint8_t {
     None = 0,
-    Hide,
-    Left,
-    Right,
+    Top,    // Return floating window to tile mode
+    Hide,   // Minimize to special:universalos-hidden
+    Left,   // Tile on left side
+    Right,  // Tile on right side
 };
 
 enum class EGripState : uint8_t {
@@ -49,9 +52,9 @@ class CGripPass : public IPassElement {
     std::optional<CBox>           boundingBox(Render::CRenderContext& ctx) override;
 
   private:
-    CUniversalOSGrip* m_grip    = nullptr;
-    PHLMONITOR  m_monitor;
-    float       m_alpha   = 1.f;
+    CUniversalOSGrip* m_grip  = nullptr;
+    PHLMONITOR        m_monitor;
+    float             m_alpha = 1.f;
 };
 
 class CFlightPass : public IPassElement {
@@ -68,7 +71,7 @@ class CFlightPass : public IPassElement {
 
   private:
     CUniversalOSGrip* m_grip = nullptr;
-    PHLMONITOR  m_monitor;
+    PHLMONITOR        m_monitor;
 };
 
 class CUniversalOSGrip : public IHyprWindowDecoration {
@@ -95,31 +98,50 @@ class CUniversalOSGrip : public IHyprWindowDecoration {
     bool        canHit() const;
     bool        sideAllowed(PHLWINDOW window) const;
     bool        inTopBand(const Vector2D& pos) const;
-    int         hitDisc(const Vector2D& pos) const; // -1 none, 1 hide, 2 fill
+    bool        inMenuBox(const Vector2D& pos) const;
+    int         hitMenuButton(const Vector2D& pos) const; // -1 none, 0 hide, 1 fill, 2 close
     bool        isOnVisibleWorkspace() const;
+    bool        isInHiddenWorkspace() const;
+    bool        isHiddenSpecialVisible() const;
+    bool        isMenuOpen() const { return m_menuOpen; }
+    bool        hasZonePreview() const { return m_zone != EGripZone::None || m_zoneT > 0.01f; }
 
     PHLMONITOR  monitor() const;
     CBox        windowGlobal() const;
-    CBox        trioGlobal() const;
-    CBox        ctrlQuadGlobal() const;
+    CBox        pillBoxGlobal() const;
+    CBox        hitBandGlobal() const;
+    CBox        menuBoxGlobal() const;
+    CBox        visualPaddedGlobal() const;
 
     void        updateHover(const Vector2D& pos);
     void        clearHover();
+    void        setPressed(bool down, const Vector2D& pos = {});
+    void        setPressedMenuBtn(int idx);
+    int         pressedMenuBtn() const { return m_pressedBtn; }
 
-    void        dragStart(PHLWINDOW window, const Vector2D& pos);
+    void        openMenu();
+    void        closeMenu();
+    void        toggleMenu();
+    void        activateMenuButton(int idx);
+
+    void        doubleClick(PHLWINDOW window);
+
+    void        dragStart(PHLWINDOW window, const Vector2D& pos, bool superHeld = false);
+    void        setSuperDrag(bool superHeld, const Vector2D& pos);
     void        onMove(const Vector2D& pos);
     void        dragEnd(PHLWINDOW window, const Vector2D& pos);
 
     void        fold(PHLWINDOW window, EGripZone zone);
     void        finishFold(PHLWINDOW window);
-    void        restore(PHLWINDOW window, bool focus = true);
+    void        restore(PHLWINDOW window, bool focus = true, bool forceTile = false);
     void        onMovedToWorkspace(PHLWORKSPACE ws);
-    void        side(PHLWINDOW window, bool left);
+    void        tile(PHLWINDOW window, PHLMONITOR targetMon = nullptr, bool maximize = false);
+    void        side(PHLWINDOW window, bool left, PHLMONITOR targetMon = nullptr);
     bool        unside();
     void        fill(PHLWINDOW window);
+    void        closeWin(PHLWINDOW window);
     void        takeHome(PHLWINDOW window);
     void        placeAt(PHLWINDOW window, const Vector2D& pos, const Vector2D& size);
-    void        settle(PHLWINDOW window);
     void        followLayout(PHLWINDOW window);
 
     void        setTarget(EGripZone kind, const CBox& box);
@@ -135,49 +157,68 @@ class CUniversalOSGrip : public IHyprWindowDecoration {
     EHeldKind   heldKind() const { return m_heldKind; }
     bool        hasPendingFold() const { return m_state == EGripState::Folding; }
 
-    void        setPressedDisc(int idx) { m_pressedDisc = idx; damageTrio(); }
-    int         pressedDisc() const { return m_pressedDisc; }
-
-    void        setRightMenuPressed(bool v) { m_rightMenuDown = v; }
-    bool        rightMenuPressed() const { return m_rightMenuDown; }
-
     PHLWINDOW   window() const { return m_win.lock(); }
 
   private:
-    void            damageTrio();
-    void            damageDragLines();
+    void            damagePill();
     void            damageSplitPreview();
     SStratumPalette effectivePalette() const;
     void            syncClassCache();
     EGripZone       zoneForPos(const Vector2D& pos) const;
+    CBox            zonePreviewBox(PHLMONITOR m, EGripZone z) const;
+    int             countOtherTiledWindows(PHLWORKSPACE ws) const;
+    void            closeHiddenOverlayIfEmpty(PHLMONITOR m, PHLWORKSPACE hiddenWs, PHLWINDOW excluding);
+    void            repositionTileAt(PHLWINDOW window, const Vector2D& pos);
 
     PHLWINDOWREF    m_win;
     std::string     m_cachedClass;
     std::string     m_cachedTitle;
 
-    EGripState      m_state         = EGripState::Idle;
-    EHeldKind       m_heldKind      = EHeldKind::None;
-    EGripZone       m_zone          = EGripZone::None;
-    EGripZone       m_foldZone      = EGripZone::None;
+    EGripState      m_state       = EGripState::Idle;
+    EHeldKind       m_heldKind    = EHeldKind::None;
+    EGripZone       m_zone        = EGripZone::None;
+    EGripZone       m_lastZone    = EGripZone::None;
+    EGripZone       m_foldZone    = EGripZone::None;
 
-    bool            m_hovered       = false;
-    bool            m_hoverSent     = false;
-    int             m_hoverDisc     = -1;
-    int             m_pressedDisc   = -1;
-    bool            m_rightMenuDown = false;
+    bool            m_hovered     = false;
+    bool            m_hoverSent   = false;
+    bool            m_pressed     = false;
+    bool            m_menuOpen    = false;
+    int             m_hoverBtn    = -1; // 0 min, 1 max, 2 close
+    int             m_pressedBtn  = -1;
+
+    // Smooth visual transition weights (0..1)
+    float           m_hoverT      = 0.f;
+    float           m_pressT      = 0.f;
+    float           m_expandT     = 0.f;
+    float           m_btnHoverT[3] = {0.f, 0.f, 0.f};
+    float           m_btnPressT[3] = {0.f, 0.f, 0.f};
+    float           m_zoneT       = 0.f;
+    Vector2D        m_pressOffset;
+    CBox            m_lastVisualBox;
+    bool            m_hasLastVisualBox = false;
 
     Vector2D        m_dragStartPos;
     Vector2D        m_dragCurPos;
+    Vector2D        m_grabOffset;
+    Vector2D        m_dragSize;
     Vector2D        m_winStartPos;
     Vector2D        m_winStartSize;
-    bool            m_dragWasFloating = false;
+    bool            m_dragWasFloating  = false;
+    bool            m_dragWasMaximized = false;
+    bool            m_superTileMode    = false;
+    Vector2D        m_superSavedFloatSize;
+    PHLWINDOWREF    m_lastSwapTarget;
+    Vector2D        m_lastSwapPos;
     std::deque<std::pair<Vector2D, std::chrono::steady_clock::time_point>> m_velocitySamples;
 
-    // Saved geometry for unside / restore
-    bool            m_hasSavedSide  = false;
+    // Saved geometry for unside / unmaximize tear-off
+    bool            m_hasSavedSide    = false;
     Vector2D        m_savedPos;
     Vector2D        m_savedSize;
-    bool            m_savedFloating = false;
+    bool            m_savedFloating   = false;
+    bool            m_hasSavedPreMax  = false;
+    Vector2D        m_savedPreMaxSize;
 
     // Flight animation state
     SP<Render::IFramebuffer> m_flightFB;
@@ -186,6 +227,7 @@ class CUniversalOSGrip : public IHyprWindowDecoration {
     double                   m_flightT        = 0.0;
     double                   m_flightDuration = 0.24;
     bool                     m_hasTargetHide  = false;
+    bool                     m_foldForceTile  = false;
     CBox                     m_targetHideBox;
 
     // Demo animation
@@ -194,17 +236,19 @@ class CUniversalOSGrip : public IHyprWindowDecoration {
     double                   m_demoT          = 0.0;
     double                   m_demoDuration   = 0.6;
 
-    // Chameleon probe
+    // Chameleon surface luminance probe
     SSurfaceProbeResult      m_probe;
     bool                     m_probeDirty     = true;
 };
 
-extern std::vector<CUniversalOSGrip*> g_grips;
-extern CStratumControlRenderer  g_stratumRenderer;
-extern CSurfaceProber           g_surfaceProber;
-extern double                   g_slowmo;
+extern std::vector<CUniversalOSGrip*>        g_grips;
+extern CStratumControlRenderer               g_stratumRenderer;
+extern CLiquidGlassRenderer                  g_liquidGlassRenderer;
+extern CSurfaceProber                        g_surfaceProber;
+extern double                                g_slowmo;
+extern std::function<void(CUniversalOSGrip*)> g_onGripDestroyed;
 
-void        postGripEvent(const std::string& data);
+void              postGripEvent(const std::string& data);
 CUniversalOSGrip* findGripByWindow(PHLWINDOW w);
 CUniversalOSGrip* findGripByAddress(const std::string& addr);
-std::string formatAddressHex(PHLWINDOW w);
+std::string       formatAddressHex(PHLWINDOW w);

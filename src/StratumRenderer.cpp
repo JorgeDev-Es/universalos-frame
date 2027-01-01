@@ -24,16 +24,18 @@ constexpr const char* kFrag = R"(#version 320 es
 precision highp float;
 in vec2 v_log;
 
+uniform vec2  u_logSize;
 uniform float u_scale;
 uniform float u_frameA;
+uniform float u_glyphScale;
 uniform float u_isLight;
-uniform vec3  u_hot;
-uniform vec3  u_press;
+uniform vec3  u_hot;        // x: Minimize, y: Maximize, z: Close
+uniform vec3  u_press;      // x: Minimize, y: Maximize, z: Close
 uniform vec3  u_inkRestLin;
 uniform vec3  u_inkMainLin;
 uniform vec3  u_riskLin;
 uniform int   u_maxd;
-uniform int   u_splitDir;
+uniform int   u_isHidden;
 
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 mirrorColor;
@@ -50,7 +52,7 @@ float tpdfDither(vec2 fc) {
     return (ign(fc) + ign(fc + vec2(17.0, 31.0)) - 1.0) / 255.0;
 }
 
-// Gradient-normalized G2 continuous Stratum squircle (n = 3.6 -> 2.0)
+// Gradient-normalized G2 continuous Stratum squircle
 float sdSquircleBox(vec2 p, vec2 b, float r) {
     float minHalf = min(b.x, b.y);
     float rc = clamp(r, 0.0, minHalf);
@@ -80,7 +82,6 @@ float sdSeg(vec2 p, vec2 a, vec2 b) {
     return length(pa - ba * h);
 }
 
-// Smooth cast-mineral polynomial union for sculpted obsidian cross fillet
 float smin(float a, float b, float k) {
     float h = max(k - abs(a - b), 0.0) / k;
     return min(a, b) - h * h * k * 0.25;
@@ -95,55 +96,77 @@ void overPremul(inout vec3 dstP, inout float dstA, vec3 srcLin, float srcA) {
 void main() {
     float aa = 0.58 / max(u_scale, 1.0);
 
-    // Concentric 10.6 px Mineral Alphabet inside [0..68, 0..20] logical quad (local center y = 10.0):
-    // Close center 12.5, Hide center 33.5, Fill center 53.0
-    int idx = (v_log.x < 23.0) ? 0 : ((v_log.x < 43.25) ? 1 : 2);
-    float cx = (idx == 0) ? 12.5 : ((idx == 1) ? 33.5 : 53.0);
-    vec2 lp = v_log - vec2(cx, 10.0);
+    // Three equal slots left -> right: Minimize (0), Maximize (1), Close (2)
+    float slotW = max(u_logSize.x / 3.0, 1.0);
+    int   idx   = (v_log.x < slotW) ? 0 : ((v_log.x < slotW * 2.0) ? 1 : 2);
+    float cx    = (float(idx) + 0.5) * slotW;
+    float cy    = u_logSize.y * 0.5;
+    vec2  lp    = v_log - vec2(cx, cy);
 
     float hot   = (idx == 0) ? u_hot.x   : ((idx == 1) ? u_hot.y   : u_hot.z);
     float press = (idx == 0) ? u_press.x : ((idx == 1) ? u_press.y : u_press.z);
-    float wake  = max(hot, press);
+    float wake  = clamp(max(hot, press), 0.0, 1.0);
 
-    float sc = 1.0 - 0.07 * press;
-    vec2  gp = (lp - vec2(0.0, 0.55 * press)) / max(sc, 0.88);
+    // Subtle Liquid Glass hover / press capsule inside the expanded frame
+    vec3  dstP = vec3(0.0);
+    float dstA = 0.0;
+    if (wake > 0.005) {
+        vec2  pillHalf = vec2(max(slotW * 0.44, 10.0), max(u_logSize.y * 0.44, 9.0));
+        float dPill    = sdRoundBox(lp, pillHalf, min(pillHalf.x, pillHalf.y));
+        float pMask    = 1.0 - smoothstep(-aa, aa, dPill);
+        if (pMask > 0.001) {
+            vec3 fillLin = (idx == 2) ? u_riskLin
+                                      : (u_isLight > 0.5 ? vec3(0.08) : vec3(0.95));
+            float baseFill = (idx == 2) ? (0.18 + 0.14 * press) : (u_isLight > 0.5 ? (0.09 + 0.08 * press) : (0.13 + 0.09 * press));
+            overPremul(dstP, dstA, fillLin, pMask * wake * baseFill);
+
+            // Crisp micro specular rim on active capsule
+            float rimMask = (1.0 - smoothstep(0.0, 1.05, abs(dPill + 0.6))) * pMask;
+            vec3  rimLin  = (idx == 2) ? mix(u_riskLin, vec3(1.0), 0.35) : vec3(1.0);
+            overPremul(dstP, dstA, rimLin, rimMask * wake * 0.24);
+        }
+    }
+
+    // Glyph geometry (scaled smoothly as the glass expands)
+    float sc = max(u_glyphScale, 0.25) * (1.0 - 0.08 * press);
+    vec2  gp = (lp - vec2(0.0, 0.55 * press)) / sc;
 
     float dG = 1e4;
-    float extraSplitA = 0.0;
-
     if (idx == 0) {
-        float arm = 3.90;
-        float rArm = 1.15;
-        float d1 = sdSeg(gp, vec2(-arm, -arm), vec2(arm, arm)) - rArm;
-        float d2 = sdSeg(gp, vec2(arm, -arm), vec2(-arm, arm)) - rArm;
-        dG = smin(d1, d2, 0.42);
+        if (u_isHidden != 0) {
+            // Restore from hidden: upward arrow matching the Mineral Alphabet stroke weight
+            float d1    = sdSeg(gp, vec2(-3.5, 0.2), vec2(0.0, -3.3)) - 0.95;
+            float d2    = sdSeg(gp, vec2(0.0, -3.3), vec2(3.5, 0.2)) - 0.95;
+            float dStem = sdSeg(gp, vec2(0.0, -2.9), vec2(0.0, 3.8)) - 0.95;
+            dG = smin(smin(d1, d2, 0.25), dStem, 0.25);
+        } else {
+            // Minimize / hide: rounded horizontal dash
+            dG = sdRoundBox(gp, vec2(4.90, 1.05), 1.00);
+        }
     } else if (idx == 1) {
-        dG = sdRoundBox(gp, vec2(5.10, 1.05), 1.00);
-    } else {
-        float dOut   = sdSquircleBox(gp, vec2(5.30, 5.30), 2.70);
-        float dIn    = sdSquircleBox(gp, vec2(3.38, 3.38), 1.32);
+        // Maximize / restore: G2 squircle frame (+ core when maximized)
+        float dOut   = sdSquircleBox(gp, vec2(5.15, 5.15), 2.55);
+        float dIn    = sdSquircleBox(gp, vec2(3.25, 3.25), 1.28);
         float dFrame = max(dOut, -dIn);
-        if (u_splitDir != 0) {
-            dG = dFrame;
-            float halfSide = (u_splitDir < 0) ? (-gp.x - 0.28) : (gp.x - 0.28);
-            float dHalf = max(dIn + 0.15, -halfSide);
-            extraSplitA = (1.0 - smoothstep(-aa, aa, dHalf)) * 0.55;
-        } else if (u_maxd != 0) {
-            float dCore = sdSquircleBox(gp, vec2(1.65, 1.65), 0.72);
+        if (u_maxd != 0) {
+            float dCore = sdSquircleBox(gp, vec2(1.62, 1.62), 0.70);
             dG = min(dFrame, dCore);
         } else {
             dG = dFrame;
         }
+    } else {
+        // Close: smooth cast-mineral cross
+        float arm  = 3.85;
+        float rArm = 1.12;
+        float d1   = sdSeg(gp, vec2(-arm, -arm), vec2(arm, arm)) - rArm;
+        float d2   = sdSeg(gp, vec2(arm, -arm), vec2(-arm, arm)) - rArm;
+        dG = smin(d1, d2, 0.42);
     }
 
-    vec3 baseLin = (idx == 0) ? mix(u_inkRestLin, u_riskLin, wake)
+    vec3 baseLin = (idx == 2) ? mix(u_inkRestLin, u_riskLin, wake)
                               : mix(u_inkRestLin, u_inkMainLin, wake);
-    vec3 colLin = baseLin * (1.0 - 0.12 * press);
+    vec3 colLin  = baseLin * (1.0 - 0.10 * press);
 
-    vec3  dstP = vec3(0.0);
-    float dstA = 0.0;
-    if (extraSplitA > 0.001)
-        overPremul(dstP, dstA, baseLin, extraSplitA);
     float gMask = 1.0 - smoothstep(-aa, aa, dG);
     if (gMask > 0.001)
         overPremul(dstP, dstA, colLin, gMask);
@@ -230,6 +253,7 @@ bool CStratumControlRenderer::ensureInit() {
     m_uLogSize    = glGetUniformLocation(m_program, "u_logSize");
     m_uScale      = glGetUniformLocation(m_program, "u_scale");
     m_uFrameA     = glGetUniformLocation(m_program, "u_frameA");
+    m_uGlyphScale = glGetUniformLocation(m_program, "u_glyphScale");
     m_uIsLight    = glGetUniformLocation(m_program, "u_isLight");
     m_uHot        = glGetUniformLocation(m_program, "u_hot");
     m_uPress      = glGetUniformLocation(m_program, "u_press");
@@ -237,7 +261,7 @@ bool CStratumControlRenderer::ensureInit() {
     m_uInkMainLin = glGetUniformLocation(m_program, "u_inkMainLin");
     m_uRiskLin    = glGetUniformLocation(m_program, "u_riskLin");
     m_uMaxd       = glGetUniformLocation(m_program, "u_maxd");
-    m_uSplitDir   = glGetUniformLocation(m_program, "u_splitDir");
+    m_uIsHidden   = glGetUniformLocation(m_program, "u_isHidden");
 
     GLint prevVao = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
@@ -264,35 +288,33 @@ void CStratumControlRenderer::resolveColors(const SStratumPalette& palette) {
     }
 
     if (palette.isLight) {
-        // Dark mineral ink on light surfaces
-        m_inkRestLin[0] = srgbToLinear(0.26f);
-        m_inkRestLin[1] = srgbToLinear(0.26f);
-        m_inkRestLin[2] = srgbToLinear(0.28f);
-        m_inkMainLin[0] = srgbToLinear(0.10f);
-        m_inkMainLin[1] = srgbToLinear(0.10f);
-        m_inkMainLin[2] = srgbToLinear(0.11f);
-        m_riskLin[0]    = srgbToLinear(0.76f);
-        m_riskLin[1]    = srgbToLinear(0.29f);
-        m_riskLin[2]    = srgbToLinear(0.26f);
+        m_inkRestLin[0] = srgbToLinear(0.24f);
+        m_inkRestLin[1] = srgbToLinear(0.24f);
+        m_inkRestLin[2] = srgbToLinear(0.27f);
+        m_inkMainLin[0] = srgbToLinear(0.08f);
+        m_inkMainLin[1] = srgbToLinear(0.08f);
+        m_inkMainLin[2] = srgbToLinear(0.10f);
+        m_riskLin[0]    = srgbToLinear(0.78f);
+        m_riskLin[1]    = srgbToLinear(0.24f);
+        m_riskLin[2]    = srgbToLinear(0.22f);
     } else {
-        // Light mineral ink on dark surfaces
-        m_inkRestLin[0] = srgbToLinear(0.72f);
-        m_inkRestLin[1] = srgbToLinear(0.73f);
-        m_inkRestLin[2] = srgbToLinear(0.76f);
-        m_inkMainLin[0] = srgbToLinear(0.94f);
-        m_inkMainLin[1] = srgbToLinear(0.94f);
-        m_inkMainLin[2] = srgbToLinear(0.96f);
-        m_riskLin[0]    = srgbToLinear(0.88f);
-        m_riskLin[1]    = srgbToLinear(0.42f);
-        m_riskLin[2]    = srgbToLinear(0.39f);
+        m_inkRestLin[0] = srgbToLinear(0.76f);
+        m_inkRestLin[1] = srgbToLinear(0.77f);
+        m_inkRestLin[2] = srgbToLinear(0.80f);
+        m_inkMainLin[0] = srgbToLinear(0.96f);
+        m_inkMainLin[1] = srgbToLinear(0.96f);
+        m_inkMainLin[2] = srgbToLinear(0.98f);
+        m_riskLin[0]    = srgbToLinear(0.94f);
+        m_riskLin[1]    = srgbToLinear(0.38f);
+        m_riskLin[2]    = srgbToLinear(0.36f);
     }
 }
 
 void CStratumControlRenderer::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& logicalQuad,
-                                   float frameAlpha, const SStratumPalette& palette,
-                                   const Vector2D& hotWeights, float hotFill,
-                                   const Vector2D& pressWeights, float pressFill,
-                                   bool isMaximized, int splitDir) {
+                                   float frameAlpha, float glyphScale, const SStratumPalette& palette,
+                                   float hotMin, float hotMax, float hotClose,
+                                   float pressMin, float pressMax, float pressClose,
+                                   bool isMaximized, bool isHiddenWs) {
     if (!monitor || !Render::GL::g_pHyprOpenGL || !g_pHyprRenderer || frameAlpha <= 0.001f)
         return;
 
@@ -322,12 +344,17 @@ void CStratumControlRenderer::draw(Render::CRenderContext& ctx, PHLMONITOR monit
     const Mat3x3 projMat = g_pHyprRenderer->projectBoxToTarget(ctx, box, HYPRUTILS_TRANSFORM_NORMAL);
     const auto   proj    = projMat.getMatrix();
 
-    GLint prevProg = 0;
-    GLint prevVao  = 0;
+    GLint prevProg = 0, prevVao = 0;
+    GLint prevSrcRgb = 0, prevDstRgb = 0, prevSrcA = 0, prevDstA = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &prevSrcRgb);
+    glGetIntegerv(GL_BLEND_DST_RGB, &prevDstRgb);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &prevSrcA);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &prevDstA);
 
     Render::GL::g_pHyprOpenGL->blend(true);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(m_program);
     glBindVertexArray(m_vao);
 
@@ -335,14 +362,15 @@ void CStratumControlRenderer::draw(Render::CRenderContext& ctx, PHLMONITOR monit
     glUniform2f(m_uLogSize, static_cast<float>(logicalQuad.width), static_cast<float>(logicalQuad.height));
     glUniform1f(m_uScale, monitor->m_scale);
     glUniform1f(m_uFrameA, frameAlpha);
+    glUniform1f(m_uGlyphScale, glyphScale);
     glUniform1f(m_uIsLight, palette.isLight ? 1.f : 0.f);
-    glUniform3f(m_uHot, static_cast<float>(hotWeights.x), static_cast<float>(hotWeights.y), hotFill);
-    glUniform3f(m_uPress, static_cast<float>(pressWeights.x), static_cast<float>(pressWeights.y), pressFill);
+    glUniform3f(m_uHot, hotMin, hotMax, hotClose);
+    glUniform3f(m_uPress, pressMin, pressMax, pressClose);
     glUniform3fv(m_uInkRestLin, 1, m_inkRestLin);
     glUniform3fv(m_uInkMainLin, 1, m_inkMainLin);
     glUniform3fv(m_uRiskLin, 1, m_riskLin);
     glUniform1i(m_uMaxd, isMaximized ? 1 : 0);
-    glUniform1i(m_uSplitDir, splitDir);
+    glUniform1i(m_uIsHidden, isHiddenWs ? 1 : 0);
 
     for (const auto& rect : damage.getRects()) {
         Render::GL::g_pHyprOpenGL->scissor(ctx, &rect, false);
@@ -350,6 +378,7 @@ void CStratumControlRenderer::draw(Render::CRenderContext& ctx, PHLMONITOR monit
     }
 
     Render::GL::g_pHyprOpenGL->scissor(ctx, static_cast<const pixman_box32*>(nullptr), true);
+    glBlendFuncSeparate(prevSrcRgb, prevDstRgb, prevSrcA, prevDstA);
     glBindVertexArray(prevVao);
     glUseProgram(prevProg);
 }

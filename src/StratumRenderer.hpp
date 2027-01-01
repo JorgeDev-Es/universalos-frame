@@ -1,6 +1,7 @@
 #pragma once
 
 #include <GLES3/gl32.h>
+#include <string>
 #include <hyprland/src/helpers/Color.hpp>
 #include <hyprland/src/helpers/math/Math.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
@@ -18,11 +19,12 @@ class CStratumControlRenderer {
   public:
     ~CStratumControlRenderer();
 
+    // Order left -> right: Minimize/Restore (hide/reopen), Maximize (fill), Close
     void draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& logicalQuad,
-              float frameAlpha, const SStratumPalette& palette,
-              const Vector2D& hotWeights, float hotFill,
-              const Vector2D& pressWeights, float pressFill,
-              bool isMaximized, int splitDir);
+              float frameAlpha, float glyphScale, const SStratumPalette& palette,
+              float hotMin, float hotMax, float hotClose,
+              float pressMin, float pressMax, float pressClose,
+              bool isMaximized, bool isHiddenWs);
 
   private:
     bool ensureInit();
@@ -34,6 +36,7 @@ class CStratumControlRenderer {
     GLint  m_uLogSize      = -1;
     GLint  m_uScale        = -1;
     GLint  m_uFrameA       = -1;
+    GLint  m_uGlyphScale   = -1;
     GLint  m_uIsLight      = -1;
     GLint  m_uHot          = -1;
     GLint  m_uPress        = -1;
@@ -41,16 +44,16 @@ class CStratumControlRenderer {
     GLint  m_uInkMainLin   = -1;
     GLint  m_uRiskLin      = -1;
     GLint  m_uMaxd         = -1;
-    GLint  m_uSplitDir     = -1;
+    GLint  m_uIsHidden     = -1;
 
-    bool   m_initialized   = false;
-    bool   m_failed        = false;
-    std::string m_diag     = "uninit";
+    bool        m_initialized = false;
+    bool        m_failed      = false;
+    std::string m_diag        = "uninit";
 
   public:
     const std::string& diag() const { return m_diag; }
 
-    float  m_inkRestLin[3] = {0.f, 0.f, 0.f};
-    float  m_inkMainLin[3] = {0.f, 0.f, 0.f};
-    float  m_riskLin[3]    = {0.f, 0.f, 0.f};
+    float m_inkRestLin[3] = {0.f, 0.f, 0.f};
+    float m_inkMainLin[3] = {0.f, 0.f, 0.f};
+    float m_riskLin[3]    = {0.f, 0.f, 0.f};
 };
