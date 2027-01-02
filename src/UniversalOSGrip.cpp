@@ -1021,7 +1021,7 @@ void CUniversalOSGrip::dragEnd(PHLWINDOW window, const Vector2D& pos) {
         }
     } else if (z == EGripZone::Top) {
         m_state = EGripState::Idle;
-        tile(window, dropMon, true);
+        tile(window, dropMon, !m_dragWasMaximized);
     } else if (z == EGripZone::Left || z == EGripZone::Right) {
         side(window, z == EGripZone::Left, dropMon);
         m_state = EGripState::Idle;
